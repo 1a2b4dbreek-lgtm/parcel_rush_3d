@@ -2,7 +2,7 @@ name: Build PARCEL RUSH 3D Android APK
 
 on:
   push:
-    branches: [ "main", "master" ]
+    branches: ["main", "master"]
   workflow_dispatch:
 
 jobs:
@@ -19,16 +19,33 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           zip_files=( *.zip )
-          if [ "${#zip_files[@]}" -eq 0 ]; then
-            echo "No project ZIP file found in repository root."
+          if [ "${#zip_files[@]}" -ne 1 ]; then
+            echo "Expected exactly one project ZIP in the repository root; found ${#zip_files[@]}."
+            printf '%s\n' "${zip_files[@]}"
             exit 1
           fi
-          selected_zip="$(ls -t -- *.zip | head -n 1)"
-          echo "Using project archive: ${selected_zip}"
           mkdir -p project_src
-          unzip -o "$selected_zip" -d project_src
-          test -d project_src/parcel_rush_3d
-          ls -la project_src/parcel_rush_3d
+          unzip -o "${zip_files[0]}" -d project_src
+          test -f project_src/parcel_rush_3d/project.godot
+          test -f project_src/parcel_rush_3d/export_presets.cfg
+          echo "Project archive: ${zip_files[0]}"
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          echo "ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-$ANDROID_HOME}" >> "$GITHUB_ENV"
 
       - name: Create debug keystore
         shell: bash
@@ -52,24 +69,25 @@ jobs:
           wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
           unzip -q Godot_v4.3-stable_linux.x86_64.zip
           chmod +x Godot_v4.3-stable_linux.x86_64
-          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.3.stable"
+          mkdir -p "$TEMPLATE_DIR"
           wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
           unzip -q Godot_v4.3-stable_export_templates.tpz -d templates_tmp
-          mv templates_tmp/templates/* "$HOME/.local/share/godot/export_templates/4.3.stable/"
-          rm -rf templates_tmp Godot_v4.3-stable_export_templates.tpz
+          test -d templates_tmp/templates
+          cp -a templates_tmp/templates/. "$TEMPLATE_DIR/"
+          test -f "$TEMPLATE_DIR/android_debug.apk"
+          test -f "$TEMPLATE_DIR/android_release.apk"
 
       - name: Import project and check GDScript errors
         shell: bash
         run: |
           set -euo pipefail
-          GODOT="./Godot_v4.3-stable_linux.x86_64"
-          PROJECT="project_src/parcel_rush_3d"
-
-          "$GODOT" --headless --path "$PROJECT" --import 2>&1 | tee godot_import.log
+          GODOT="$GITHUB_WORKSPACE/Godot_v4.3-stable_linux.x86_64"
+          PROJECT="$GITHUB_WORKSPACE/project_src/parcel_rush_3d"
+          "$GODOT" --headless --path "$PROJECT" --editor --import 2>&1 | tee godot_import.log
           "$GODOT" --headless --path "$PROJECT" --quit-after 3 2>&1 | tee godot_smoke.log
-
-          if grep -E "Parse Error|SCRIPT ERROR" godot_import.log godot_smoke.log; then
-            echo "GDScript error detected!"
+          if grep -E "Parse Error|SCRIPT ERROR|ERROR:" godot_import.log godot_smoke.log; then
+            echo "Godot import or startup error detected."
             exit 1
           fi
 
@@ -77,13 +95,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p project_src/parcel_rush_3d/build
+          PROJECT="$GITHUB_WORKSPACE/project_src/parcel_rush_3d"
+          OUTPUT="$PROJECT/build/parcel_rush_3d.apk"
+          mkdir -p "$PROJECT/build"
+          test -d "$PROJECT/build"
           ./Godot_v4.3-stable_linux.x86_64 --headless \
-            --path project_src/parcel_rush_3d \
+            --path "$PROJECT" \
             --export-debug "Android" \
-            project_src/parcel_rush_3d/build/parcel_rush_3d.apk
-          test -s project_src/parcel_rush_3d/build/parcel_rush_3d.apk
-          ls -lh project_src/parcel_rush_3d/build/parcel_rush_3d.apk
+            "$OUTPUT"
+          test -s "$OUTPUT"
+          ls -lh "$OUTPUT"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
