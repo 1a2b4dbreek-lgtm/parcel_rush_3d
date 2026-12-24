@@ -1,0 +1,58 @@
+name: Build PARCEL RUSH 3D Android APK
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unzip Godot project
+        run: |
+          mkdir -p project_src
+          unzip -o "$(ls -t *.zip | head -n 1)" -d project_src
+          ls -la project_src/parcel_rush_3d
+
+      - name: Create debug keystore
+        run: |
+          mkdir -p "$HOME/.android"
+          keytool -genkey -v \
+            -keystore "$HOME/.android/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=ParcelRush3D,O=AbuAlizz,C=YE"
+
+      - name: Download Godot 4.3 and Android export templates
+        run: |
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip
+          chmod +x Godot_v4.3-stable_linux.x86_64
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
+          unzip -q Godot_v4.3-stable_export_templates.tpz -d templates_tmp
+          mv templates_tmp/templates/* "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          rm -rf templates_tmp Godot_v4.3-stable_export_templates.tpz
+
+      - name: Export Android APK
+        run: |
+          mkdir -p project_src/parcel_rush_3d/build
+          ./Godot_v4.3-stable_linux.x86_64 --headless \
+            --path project_src/parcel_rush_3d \
+            --export-debug "Android" \
+            build/parcel_rush_3d.apk
+          ls -lh project_src/parcel_rush_3d/build/parcel_rush_3d.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: parcel-rush-3d-apk
+          path: project_src/parcel_rush_3d/build/parcel_rush_3d.apk
