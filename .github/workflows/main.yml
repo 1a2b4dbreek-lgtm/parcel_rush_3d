@@ -8,18 +8,32 @@ on:
 jobs:
   build-android:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Unzip Godot project
+        shell: bash
         run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zip_files=( *.zip )
+          if [ "${#zip_files[@]}" -eq 0 ]; then
+            echo "No project ZIP file found in repository root."
+            exit 1
+          fi
+          selected_zip="$(ls -t -- *.zip | head -n 1)"
+          echo "Using project archive: ${selected_zip}"
           mkdir -p project_src
-          unzip -o "$(ls -t *.zip | head -n 1)" -d project_src
+          unzip -o "$selected_zip" -d project_src
+          test -d project_src/parcel_rush_3d
           ls -la project_src/parcel_rush_3d
 
       - name: Create debug keystore
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p "$HOME/.android"
           keytool -genkey -v \
             -keystore "$HOME/.android/debug.keystore" \
@@ -32,7 +46,9 @@ jobs:
             -dname "CN=ParcelRush3D,O=AbuAlizz,C=YE"
 
       - name: Download Godot 4.3 and Android export templates
+        shell: bash
         run: |
+          set -euo pipefail
           wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
           unzip -q Godot_v4.3-stable_linux.x86_64.zip
           chmod +x Godot_v4.3-stable_linux.x86_64
@@ -43,26 +59,30 @@ jobs:
           rm -rf templates_tmp Godot_v4.3-stable_export_templates.tpz
 
       - name: Import project and check GDScript errors
+        shell: bash
         run: |
-          ./Godot_v4.3-stable_linux.x86_64 --headless \
-            --path project_src/parcel_rush_3d \
-            --import \
-            --quit 2>&1 | tee godot_import.log
-          ./Godot_v4.3-stable_linux.x86_64 --headless \
-            --path project_src/parcel_rush_3d \
-            --quit-after 3 2>&1 | tee godot_smoke.log
+          set -euo pipefail
+          GODOT="./Godot_v4.3-stable_linux.x86_64"
+          PROJECT="project_src/parcel_rush_3d"
+
+          "$GODOT" --headless --path "$PROJECT" --import 2>&1 | tee godot_import.log
+          "$GODOT" --headless --path "$PROJECT" --quit-after 3 2>&1 | tee godot_smoke.log
+
           if grep -E "Parse Error|SCRIPT ERROR" godot_import.log godot_smoke.log; then
             echo "GDScript error detected!"
             exit 1
           fi
 
       - name: Export Android APK
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p project_src/parcel_rush_3d/build
           ./Godot_v4.3-stable_linux.x86_64 --headless \
             --path project_src/parcel_rush_3d \
             --export-debug "Android" \
-            build/parcel_rush_3d.apk
+            project_src/parcel_rush_3d/build/parcel_rush_3d.apk
+          test -s project_src/parcel_rush_3d/build/parcel_rush_3d.apk
           ls -lh project_src/parcel_rush_3d/build/parcel_rush_3d.apk
 
       - name: Upload APK artifact
@@ -70,3 +90,4 @@ jobs:
         with:
           name: parcel-rush-3d-apk
           path: project_src/parcel_rush_3d/build/parcel_rush_3d.apk
+          if-no-files-found: error
