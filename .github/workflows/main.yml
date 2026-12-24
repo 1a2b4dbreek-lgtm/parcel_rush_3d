@@ -17,7 +17,8 @@ jobs:
           mkdir -p project_src
           unzip -o "$(ls -t *.zip | head -n 1)" -d project_src
           ls -la project_src/parcel_rush_3d
-
+          sed -i 's/gradle_build\/min_sdk="26"/gradle_build\/min_sdk=""/g' project_src/parcel_rush_3d/export_presets.cfg
+          
       - name: Create debug keystore
         run: |
           mkdir -p "$HOME/.android"
